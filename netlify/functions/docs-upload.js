@@ -7,6 +7,32 @@ function verify(token){ if(!token) return null; const parts=token.split('.'); if
 
 const ALLOWED={ 'pasem-prov-docs':1, 'pasem-orden-docs':1, 'pasem-reg-docs':1, 'pasem-altas-docs':1 };
 
+// --- Control de acceso por objeto: el docId debe estar referenciado por un registro-dueño ---
+// Junta todos los docId que aparecen en un objeto (campos docs[] y *Doc.docId anidados).
+function colectarIds(obj, acc){
+  if(!obj || typeof obj!=='object') return;
+  if(Array.isArray(obj)){ obj.forEach(x=>colectarIds(x,acc)); return; }
+  for(const k in obj){ const v=obj[k];
+    if(k==='docId' && typeof v==='string'){ acc.add(v); }
+    else if(v && typeof v==='object'){ colectarIds(v,acc); }
+  }
+}
+// Devuelve el set de docId "válidos" (referenciados) para un store dado.
+async function idsReferenciados(storeName){
+  const acc=new Set();
+  const dueños = storeName==='pasem-reg-docs' ? ['pasem-registros','pasem-dependientes']
+    : storeName==='pasem-prov-docs' ? ['pasem-proveedores']
+    : storeName==='pasem-orden-docs' ? ['pasem-ordenes']
+    : storeName==='pasem-altas-docs' ? ['pasem-altas'] : [];
+  for(const dn of dueños){
+    try{ const st=makeStore(dn); const {blobs}=await st.list();
+      const recs=(await Promise.all(blobs.map(b=>st.get(b.key,{type:'json'})))).filter(Boolean);
+      recs.forEach(r=>colectarIds(r,acc));
+    }catch(e){}
+  }
+  return acc;
+}
+
 // Subida/lectura autenticada de documentos (proveedores y órdenes), por partes, a Netlify Blobs.
 export const handler = async (event) => {
   const headers={'Content-Type':'application/json'};
@@ -17,10 +43,14 @@ export const handler = async (event) => {
     if(event.httpMethod==='GET'){
       const qp=event.queryStringParameters||{};
       const storeName=String(qp.store||''); if(!ALLOWED[storeName]) return {statusCode:400,headers,body:JSON.stringify({error:'Almacén no permitido'})};
-      if(!qp.doc) return {statusCode:400,headers,body:JSON.stringify({error:'Falta doc'})};
+      const docId=String(qp.doc||''); if(!docId) return {statusCode:400,headers,body:JSON.stringify({error:'Falta doc'})};
+      if(!/^[a-f0-9-]{8,64}$/i.test(docId)) return {statusCode:400,headers,body:JSON.stringify({error:'Identificador no válido'})};
+      // Control de acceso por objeto: el documento debe pertenecer a un registro-dueño
+      const validos=await idsReferenciados(storeName);
+      if(!validos.has(docId)) return {statusCode:403,headers,body:JSON.stringify({error:'Documento no disponible'})};
       const store=makeStore(storeName);
-      const meta=await store.get('meta:'+qp.doc,{type:'json'}); if(!meta) return {statusCode:404,headers,body:JSON.stringify({error:'Documento no encontrado'})};
-      let b64=''; for(let i=0;i<(meta.chunks||1);i++){ const c=await store.get('chunk:'+qp.doc+':'+i,{type:'text'}); if(c) b64+=c; }
+      const meta=await store.get('meta:'+docId,{type:'json'}); if(!meta) return {statusCode:404,headers,body:JSON.stringify({error:'Documento no encontrado'})};
+      let b64=''; for(let i=0;i<(meta.chunks||1);i++){ const c=await store.get('chunk:'+docId+':'+i,{type:'text'}); if(c) b64+=c; }
       return {statusCode:200,headers,body:JSON.stringify({filename:meta.filename,type:meta.type,data:b64})};
     }
     if(event.httpMethod==='POST'){

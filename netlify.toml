@@ -55,3 +55,26 @@
   to = "/corregir/index.html"
   status = 200
   force = true
+
+# --- Cabeceras de seguridad (auditoría dic-2026) ---
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Frame-Options = "SAMEORIGIN"
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "strict-origin-when-cross-origin"
+    Permissions-Policy = "geolocation=(), microphone=(), camera=()"
+    Strict-Transport-Security = "max-age=31536000; includeSubDomains"
+
+# Las páginas con token en la URL no deben filtrar el token por Referer ni quedar en caché
+[[headers]]
+  for = "/corregir/*"
+  [headers.values]
+    Referrer-Policy = "no-referrer"
+    Cache-Control = "no-store"
+
+[[headers]]
+  for = "/beneficiarios/*"
+  [headers.values]
+    Referrer-Policy = "no-referrer"
+    Cache-Control = "no-store"

@@ -207,6 +207,10 @@
   .admin-records-head{display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; margin:6px 0 12px;}
   .admin-records-head .actions{display:flex; gap:8px; flex-wrap:wrap;}
   .table-wrap{overflow-x:auto; border:1px solid var(--border); border-radius:10px;}
+  /* Conciliación: en escritorio el panel se ensancha para que entren todas las columnas sin desplazar */
+  @media (min-width:1200px){
+    #pane-registros{ width:min(1560px,94vw); margin-left:calc((100% - min(1560px,94vw))/2); }
+  }
   table.dtable{border-collapse:collapse; width:100%; font-size:14px; background:#fff;}
   table.dtable th, table.dtable td{padding:9px 12px; border-bottom:1px solid var(--border); text-align:left; white-space:nowrap;}
   table.dtable th{background:var(--cream-2); color:var(--brown-deep);}
@@ -950,8 +954,8 @@
         </div>
         <div id="reg-count" style="font-size:13px;color:var(--ink);margin-bottom:8px;"></div>
         <div class="table-wrap"><table class="dtable" id="reg-table">
-          <thead><tr><th>Fecha</th><th>Titular</th><th>CURP</th><th>Modalidad</th><th>Docs</th><th>Estado</th><th>Acciones</th></tr></thead>
-          <tbody><tr><td colspan="7">Cargando…</td></tr></tbody>
+          <thead><tr><th>#</th><th>Fecha</th><th>Titular</th><th>CURP</th><th>Modalidad</th><th>Docs</th><th>Estado</th><th>Acciones</th></tr></thead>
+          <tbody><tr><td colspan="8">Cargando…</td></tr></tbody>
         </table></div>
       </div>
 
@@ -2939,14 +2943,15 @@
     var tb=document.querySelector('#reg-table tbody'); var cnt=document.getElementById('reg-count');
     var lista=filteredRegs();
     if(cnt) cnt.textContent='Mostrando '+lista.length+' de '+REG_CACHE.length+' registro(s).';
-    if(!lista.length){ tb.innerHTML='<tr><td colspan="7">No hay registros'+((q||fe)?' con ese criterio':'')+'.</td></tr>'; return; }
+    if(!lista.length){ tb.innerHTML='<tr><td colspan="8">No hay registros.</td></tr>'; return; }
     tb.innerHTML='';
-    lista.forEach(function(x){ var f=x.fields||{}; var idx=REG_CACHE.indexOf(x);
+    var consec=0;
+    lista.forEach(function(x){ var f=x.fields||{}; var idx=REG_CACHE.indexOf(x); consec++;
       var docs=(x.docs||[]).length; var checks=x.checks||{}; var okN=(x.docs||[]).filter(function(d){return checks[d.docId];}).length;
       var fecha=(x.createdAt||'').slice(0,10);
       var modal=esc(f['Modalidad']||'')+(f['Tipo de plaza']?(' · '+esc(f['Tipo de plaza'])):'')+(f['Forma de pago PASEM']?(' · '+esc(f['Forma de pago PASEM'])):'');
       var tr=document.createElement('tr');
-      tr.innerHTML='<td>'+esc(fecha)+'</td><td><strong>'+esc(f['Nombre completo']||'')+'</strong><br><span style="color:#767676;font-size:12px">'+esc(f['Correo electrónico']||'')+'</span></td>'+
+      tr.innerHTML='<td style="color:#767676;font-weight:700;">'+consec+'</td><td>'+esc(fecha)+'</td><td><strong>'+esc(f['Nombre completo']||'')+'</strong><br><span style="color:#767676;font-size:12px">'+esc(f['Correo electrónico']||'')+'</span></td>'+
         '<td>'+esc(f['CURP']||'')+'</td><td style="font-size:13px">'+modal+'</td>'+
         '<td>'+okN+'/'+docs+'</td><td>'+regEstadoBadge(x.estado)+fisicoBadge(x)+ferptteBadge(x)+'</td>'+
         '<td style="white-space:nowrap"><button class="btn btn-mini" data-regver="'+idx+'" type="button" style="color:#0E9A9C">Conciliar</button> <button class="btn btn-mini" data-regexp="'+idx+'" type="button" style="color:#6b4ba3">📁 Expediente</button> <button class="btn btn-mini" data-regdel="'+idx+'" type="button" style="color:#b23b3b">Eliminar</button></td>';
@@ -3023,6 +3028,30 @@
       loadRegistros();
     }catch(e){ alert('No se pudo eliminar: '+e.message); }
   }
+  // Lista de documentos que le corresponden a un registro según su modalidad y tipo (espejo del formulario /registro)
+  function docsEsperados(modalidad, tipo){
+    if(/pago directo/i.test(modalidad||'')){
+      return ['Carta consentimiento y autorización (Pago directo)',
+        'INE vigente por ambos lados (copia legible)',
+        'Último talón de pago de nómina',
+        'Comprobante de domicilio (no mayor a 3 meses)',
+        'Comprobante de pago del programa PASEM'];
+    }
+    if(/ferptte|préstamo|prestamo/i.test(modalidad||'')){
+      var out=['Carta consentimiento y autorización (Préstamo FERPTTE)',
+        'Solicitud de Préstamo FERPTTE',
+        'Autorización domiciliación Banorte',
+        'INE vigente por ambos lados (copia legible)',
+        'Último estado de cuenta bancario Banorte (con CLABE)',
+        'Últimos dos talones de pago de nómina — Talón 1',
+        'Últimos dos talones de pago de nómina — Talón 2',
+        'Comprobante de domicilio (no mayor a 3 meses)',
+        'Fotografía mostrando la Carta de consentimiento firmada'];
+      if(/federal/i.test(tipo||'')) out=out.concat(['Autorización consulta Blue Bull','Autorización reserva Blue Bull']);
+      return out;
+    }
+    return []; // modalidad desconocida: no forzamos lista
+  }
   function abrirConciliarRegistro(idx){
     var x=REG_CACHE[idx]; if(!x) return; var f=x.fields||{}; var checks=x.checks||{};
     var docs=x.docs||[];
@@ -3030,7 +3059,8 @@
     var datos='<b>Titular:</b> '+esc(f['Nombre completo']||'')+'<br><b>CURP:</b> '+esc(f['CURP']||'')+' &nbsp; <b>RFC:</b> '+esc(f['RFC']||'')+'<br>'+
       '<b>Teléfono:</b> '+esc(f['Teléfono de contacto']||'')+' &nbsp; <b>Correo:</b> '+esc(f['Correo electrónico']||'')+'<br>'+
       '<b>Modalidad:</b> '+esc(f['Modalidad']||'')+(f['Tipo de plaza']?(' · '+esc(f['Tipo de plaza'])):'')+(f['Forma de pago PASEM']?('<br><b>Forma de pago:</b> '+esc(f['Forma de pago PASEM'])):'');
-    var docsHtml = docs.length ? docs.map(function(d){
+    // --- Lista completa esperada vs. lo que subió: detecta faltantes ---
+    function rowSubido(d){
       var ck=checks[d.docId]?'checked':'';
       return '<div style="display:flex;align-items:center;gap:10px;border:1px solid var(--border);border-radius:10px;padding:9px 11px;margin-bottom:7px;flex-wrap:wrap;">'+
         '<input type="checkbox" class="reg-ck" data-doc="'+esc(d.docId)+'" '+ck+' style="width:18px;height:18px;flex-shrink:0;">'+
@@ -3039,14 +3069,38 @@
         '<button class="btn-mini" type="button" data-rview="'+esc(d.docId)+'" title="Abrir en una pestaña">👁 Consultar</button> '+
         '<button class="btn-mini" type="button" data-rdl="'+esc(d.docId)+'|'+esc(d.filename||'doc')+'">⬇ Descargar</button>'+
       '</div>';
-    }).join('') : '<div style="color:var(--ink)">Este registro no trae documentos adjuntos.</div>';
+    }
+    function rowFalta(lbl){
+      return '<div style="display:flex;align-items:center;gap:10px;border:1px solid #f1b8b0;background:#FDECEA;border-radius:10px;padding:9px 11px;margin-bottom:7px;flex-wrap:wrap;">'+
+        '<span style="font-size:16px;flex-shrink:0;">⚠️</span>'+
+        '<span style="flex:1;min-width:120px;font-size:13.5px;word-break:break-word;color:#a3342a;">'+esc(lbl)+'</span>'+
+        '<span style="font-size:11px;color:#b23b3b;font-weight:800;">No lo subió</span>'+
+      '</div>';
+    }
+    var esperados=docsEsperados(f['Modalidad'], f['Tipo de plaza']);
+    var faltantesLbls=[]; var docsHtml='';
+    if(esperados.length){
+      var usados={};
+      esperados.forEach(function(lbl){
+        var d=docs.find(function(dd){ return docLabel(dd.filename)===lbl && !usados[dd.docId]; });
+        if(d){ usados[d.docId]=1; docsHtml+=rowSubido(d); }
+        else { faltantesLbls.push(lbl); docsHtml+=rowFalta(lbl); }
+      });
+      // documentos subidos que no corresponden a ningún esperado (por si acaso)
+      var extras=docs.filter(function(dd){ return !usados[dd.docId]; });
+      if(extras.length){ docsHtml+='<div style="font-size:12px;color:#767676;margin:6px 0 4px;">Otros documentos subidos:</div>'+extras.map(rowSubido).join(''); }
+    } else {
+      docsHtml = docs.length ? docs.map(rowSubido).join('') : '<div style="color:var(--ink)">Este registro no trae documentos adjuntos.</div>';
+    }
+    var avisoFaltan = faltantesLbls.length ? '<div style="background:#FDECEA;border:1px solid #f1b8b0;border-radius:10px;padding:8px 11px;margin-bottom:8px;font-size:12.5px;color:#a3342a;font-weight:700;">Faltan '+faltantesLbls.length+' documento(s). Usa "Devolver para corrección" para pedírselos.</div>' : '';
     var editNote = '<div style="font-size:12px;color:#767676;margin:2px 0 8px;">Puedes marcar o desmarcar los documentos en cualquier momento, incluso después de aprobado.</div>';
     var aprobado = x.estado==='aprobado';
     ov.innerHTML='<div style="background:#fff;border-radius:14px;max-width:620px;width:100%;padding:20px;max-height:92vh;overflow:auto;">'+
       '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;"><h3 style="margin:0;font-family:var(--serif);color:var(--brown-deep)">Conciliar registro</h3><button class="btn btn-ghost btn-mini" id="rc-close" type="button">Cerrar</button></div>'+
       '<div style="font-size:14px;color:var(--ink);line-height:1.7;margin-bottom:12px;">'+datos+'<br><b>Estado:</b> '+regEstadoBadge(x.estado)+'</div>'+
-      '<div style="font-weight:800;font-size:13px;margin-bottom:6px;color:var(--brown-deep)">Documentos ('+docs.filter(function(d){return checks[d.docId];}).length+'/'+docs.length+' revisados)</div>'+
+      '<div style="font-weight:800;font-size:13px;margin-bottom:6px;color:var(--brown-deep)">Documentos ('+docs.filter(function(d){return checks[d.docId];}).length+'/'+(esperados.length||docs.length)+' esperados'+(faltantesLbls.length?(' · <span style="color:#b23b3b">faltan '+faltantesLbls.length+'</span>'):'')+')</div>'+
       editNote+
+      avisoFaltan+
       docsHtml+
       (docs.length?'<button class="btn btn-mini" id="rc-zip-tit" type="button" style="color:#0b7e80;margin-top:4px;">⬇ Descargar todo (titular · ZIP)</button>':'')+
       '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:14px;">'+
@@ -3165,19 +3219,23 @@
     if(dev) dev.addEventListener('click', function(){
       var box=ov.querySelector('#rc-devbox'); box.style.display='block';
       var docs=x.docs||[];
+      var faltaHtml = faltantesLbls.length ? ('<div style="font-size:13px;color:#a3342a;font-weight:800;margin:8px 0 4px;">Documentos que NO subió (se le pedirán):</div>'+
+        faltantesLbls.map(function(lbl){ return '<label style="display:flex;gap:8px;align-items:center;font-size:13px;margin-bottom:4px;color:#a3342a;"><input type="checkbox" class="dev-falta" value="'+esc(lbl)+'" checked>'+esc(lbl)+'</label>'; }).join('')) : '';
       box.innerHTML='<div style="font-weight:800;color:#8a4b12;margin-bottom:6px;">Devolver para corrección</div>'+
-        '<div style="font-size:13px;color:#8a4b12;margin-bottom:6px;">Marca los documentos que debe corregir:</div>'+
+        '<div style="font-size:13px;color:#8a4b12;margin-bottom:6px;">Marca los documentos subidos que debe <b>corregir</b> (volver a subir):</div>'+
         (docs.length? docs.map(function(d){ return '<label style="display:flex;gap:8px;align-items:center;font-size:13px;margin-bottom:4px;"><input type="checkbox" class="dev-ck" value="'+esc(d.docId)+'">'+esc(docLabel(d.filename))+'</label>'; }).join('') : '<div style="font-size:13px;color:#8a4b12;">(Sin documentos adjuntos)</div>')+
+        faltaHtml+
         '<div style="margin-top:8px;"><label style="font-size:13px;font-weight:700;">Observaciones para el titular</label>'+
         '<textarea id="dev-obs" rows="3" style="width:100%;border:1px solid #CFDADD;border-radius:10px;padding:10px;font-size:14px;margin-top:4px;" placeholder="Ej.: La INE está borrosa; sube una copia legible por ambos lados."></textarea></div>'+
         '<div style="display:flex;gap:8px;align-items:center;margin-top:8px;"><button class="btn btn-mini" id="dev-enviar" type="button" style="color:#b23b3b">Enviar devolución y avisar</button><span id="dev-msg" style="font-size:12px;color:#8a4b12"></span></div>';
       box.querySelector('#dev-enviar').addEventListener('click', async function(){
         var rech=Array.prototype.slice.call(box.querySelectorAll('.dev-ck:checked')).map(function(c){return c.value;});
+        var falt=Array.prototype.slice.call(box.querySelectorAll('.dev-falta:checked')).map(function(c){return c.value;});
         var obs=(box.querySelector('#dev-obs').value||'').trim();
-        if(!rech.length && !obs){ alert('Marca al menos un documento o escribe una observación.'); return; }
+        if(!rech.length && !falt.length && !obs){ alert('Marca al menos un documento o escribe una observación.'); return; }
         if(!confirm('¿Devolver el registro al titular para corrección y enviarle el aviso por correo?')) return;
         var dm=box.querySelector('#dev-msg'); dm.textContent='Enviando…';
-        try{ var r=await api(REGISTROS,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'devolver', id:x.id, observaciones:obs, docsRechazados:rech})}); var d=await r.json(); if(!r.ok) throw new Error(d.error||('HTTP '+r.status));
+        try{ var r=await api(REGISTROS,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'devolver', id:x.id, observaciones:obs, docsRechazados:rech, faltantes:falt})}); var d=await r.json(); if(!r.ok) throw new Error(d.error||('HTTP '+r.status));
           var t='Registro devuelto para corrección.'; t+= d.correoEnviado?(' ✉ Aviso enviado a '+(d.to||'')+'.'):(d.reason==='sin-correo'?' (sin correo, no se avisó)':' (no se pudo enviar el correo)');
           alert(t); close(); loadRegistros();
         }catch(e){ dm.textContent='Error: '+e.message; }

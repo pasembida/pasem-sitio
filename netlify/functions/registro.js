@@ -209,6 +209,7 @@ export const handler = async (event) => {
     const rec=await store.get('reg:'+body.id,{type:'json'}); if(!rec) return {statusCode:404,headers,body:JSON.stringify({error:'Registro no encontrado'})};
     const f=rec.fields||{};
     rec.estado='devuelto'; rec.observaciones=String(body.observaciones||''); rec.docsRechazados=Array.isArray(body.docsRechazados)?body.docsRechazados:[];
+    rec.faltantes=Array.isArray(body.faltantes)?body.faltantes.map(String):[]; // documentos que nunca subió
     rec.devueltoAt=new Date().toISOString(); rec.devueltoPor=p.email||'usuario';
     rec.historial=Array.isArray(rec.historial)?rec.historial:[]; rec.historial.push({ tipo:'devuelto', at:rec.devueltoAt, por:rec.devueltoPor, obs:rec.observaciones });
     if(!rec.correcToken){ rec.correcToken=crypto.randomBytes(12).toString('hex'); try{ const cl=makeStore('pasem-correc'); await cl.setJSON('tok:'+rec.correcToken, { token:rec.correcToken, registroId:rec.id, createdAt:new Date().toISOString() }); }catch(e){} }
@@ -219,7 +220,7 @@ export const handler = async (event) => {
     const key=process.env.RESEND_API_KEY; let correoEnviado=false, reason='';
     // nombres legibles de los documentos rechazados
     const labelOf=(dId)=>{ const d=(rec.docs||[]).find(x=>x.docId===dId); const fn=d?String(d.filename||''):''; const parts=fn.split(' — '); if(parts.length>1 && /\.(pdf|jpe?g|png)$/i.test(parts[parts.length-1].trim())) parts.pop(); return parts.join(' — ')||fn; };
-    const listaRech=(rec.docsRechazados||[]).map(labelOf).filter(Boolean);
+    const listaRech=(rec.docsRechazados||[]).map(labelOf).filter(Boolean).concat((rec.faltantes||[]).map(x=>String(x)+' (no lo subiste)'));
     if(key && correo && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(correo)){
       try{
         const snte=base+'/img/snte26.jpg', bida=base+'/img/bida.png';

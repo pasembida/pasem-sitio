@@ -4,6 +4,7 @@ function makeStore(name){ const siteID=process.env.NETLIFY_SITE_ID||process.env.
 
 async function resolveToken(t){
   if(!t) return null;
+  if(!/^[a-f0-9]{8,64}$/i.test(String(t))) return null; // el token es hex; rechaza basura
   try{ const bl=makeStore('pasem-benlinks'); return await bl.get('tok:'+String(t), {type:'json'}); }catch(e){ return null; }
 }
 
