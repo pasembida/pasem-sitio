@@ -207,9 +207,9 @@
   .admin-records-head{display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; margin:6px 0 12px;}
   .admin-records-head .actions{display:flex; gap:8px; flex-wrap:wrap;}
   .table-wrap{overflow-x:auto; border:1px solid var(--border); border-radius:10px;}
-  /* Conciliación: en escritorio el panel se ensancha para que entren todas las columnas sin desplazar */
+  /* Conciliación/Expedientes: en escritorio ensancha TODA la capa (menú + contenido) sin encimar, solo en esas pestañas */
   @media (min-width:1200px){
-    #pane-registros{ width:min(1560px,94vw); margin-left:calc((100% - min(1560px,94vw))/2); }
+    .admin-layout.wide{ width:min(1560px,94vw); margin-left:calc((100% - min(1560px,94vw))/2); }
   }
   table.dtable{border-collapse:collapse; width:100%; font-size:14px; background:#fff;}
   table.dtable th, table.dtable td{padding:9px 12px; border-bottom:1px solid var(--border); text-align:left; white-space:nowrap;}
@@ -1260,6 +1260,8 @@
   function activate(name){
     document.querySelectorAll('.tab').forEach(function(t){ t.classList.toggle('active', t.getAttribute('data-pane')===name); });
     document.querySelectorAll('.tabpane').forEach(function(p){ p.classList.toggle('active', p.id==='pane-'+name); });
+    // Vista amplia (escritorio) solo en pestañas con tablas anchas
+    var lay=document.querySelector('.admin-layout'); if(lay) lay.classList.toggle('wide', name==='registros'||name==='expedientes');
     if(name==='usuarios' && isAdmin()) loadUsers();
     if(name==='altas'){ ALTAS_PAGE=1; ALTAS_Q=''; ALTAS_FILTRO=''; loadAltas(); }
     if(name==='registros' && isAdmin()){ loadRegistros(); }
