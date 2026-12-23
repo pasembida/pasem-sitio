@@ -403,6 +403,7 @@
             <div class="nav-group" id="nav-reportes" style="display:none;">Reportes</div>
             <button class="tab" type="button" data-pane="informe" id="tab-informe-btn" style="display:none;">Reporte Comercial</button>
             <button class="tab" type="button" data-pane="repdir" id="tab-repdir-btn" style="display:none;">Reporte Dirección</button>
+            <button class="tab" type="button" data-pane="uso" id="tab-uso-btn" style="display:none;">Informe de uso</button>
             <div class="nav-group">Gestión</div>
             <button class="tab" type="button" data-pane="proveedores" id="tab-prov-btn" style="display:none;">Proveedores</button>
             <button class="tab" type="button" data-pane="usuarios" id="tab-usuarios-btn" style="display:none;">Usuarios</button>
@@ -974,6 +975,22 @@
         </table></div>
       </div>
 
+      <!-- Informe de uso real del programa -->
+      <div class="tabpane" id="pane-uso">
+        <h2 class="pane-title">Informe de uso del programa</h2>
+        <p style="color:var(--ink); font-size:14px; margin:0 0 14px;">Uso real del PASEM: titulares dados de alta, servicios autorizados y pagados, principales proveedores, cirugías pagadas e índice de uso.</p>
+        <div class="toolbar" style="gap:8px;margin-bottom:12px;align-items:flex-end;flex-wrap:wrap;">
+          <div><label style="font-size:12px;font-weight:700;color:var(--brown-deep);display:block;">Desde</label><input id="uso-desde" type="date" style="padding:8px;border:1px solid var(--border);border-radius:8px;"></div>
+          <div><label style="font-size:12px;font-weight:700;color:var(--brown-deep);display:block;">Hasta</label><input id="uso-hasta" type="date" style="padding:8px;border:1px solid var(--border);border-radius:8px;"></div>
+          <button class="btn btn-primary" id="uso-aplicar" type="button">Aplicar</button>
+          <button class="btn btn-ghost" id="uso-limpiar" type="button">Acumulado (todo)</button>
+          <span style="flex:1;"></span>
+          <button class="btn btn-ghost" id="uso-pdf" type="button">⬇ PDF</button>
+          <button class="btn btn-ghost" id="uso-xls" type="button">⬇ Excel</button>
+        </div>
+        <div id="uso-body" style="font-size:14px;color:var(--ink);">Cargando…</div>
+      </div>
+
       <!-- Reporte Comercial -->
       <div class="tabpane" id="pane-informe">
         <h3 style="font-family:var(--serif); color:var(--brown-deep); margin:0 0 6px;">Reporte Comercial</h3>
@@ -1182,7 +1199,7 @@
 </script>
 <script>
 (function(){
-  var AUTH='/.netlify/functions/auth', RECORDS='/.netlify/functions/records', USERS='/.netlify/functions/usuarios', BEN='/.netlify/functions/beneficiarios', EXPED='/.netlify/functions/expediente', ALTAS='/.netlify/functions/alta', INFORME='/.netlify/functions/informe', PROV='/.netlify/functions/proveedores', ORDENES='/.netlify/functions/ordenes', DOCUP='/.netlify/functions/docs-upload', CONFIG='/.netlify/functions/config', REGISTROS='/.netlify/functions/registro', EXPTIT='/.netlify/functions/expediente-titular';
+  var AUTH='/.netlify/functions/auth', RECORDS='/.netlify/functions/records', USERS='/.netlify/functions/usuarios', BEN='/.netlify/functions/beneficiarios', EXPED='/.netlify/functions/expediente', ALTAS='/.netlify/functions/alta', INFORME='/.netlify/functions/informe', PROV='/.netlify/functions/proveedores', ORDENES='/.netlify/functions/ordenes', DOCUP='/.netlify/functions/docs-upload', CONFIG='/.netlify/functions/config', REGISTROS='/.netlify/functions/registro', EXPTIT='/.netlify/functions/expediente-titular', USO='/.netlify/functions/informe-uso';
   var SOLIC='/.netlify/functions/solicitudes', DEPS='/.netlify/functions/dependientes', TITU='/.netlify/functions/titulares';
   var STAGE_MAIL='telesecundariaseccion26@pasem.com';
   var MAIL='/.netlify/functions/enviar-correo', MAIL_TO='telesecundariaseccion26@pasem.com', MAIL_CC='bidaseguros@bidaseguros.org';
@@ -1265,6 +1282,7 @@
     if(name==='usuarios' && isAdmin()) loadUsers();
     if(name==='altas'){ ALTAS_PAGE=1; ALTAS_Q=''; ALTAS_FILTRO=''; loadAltas(); }
     if(name==='registros' && isAdmin()){ loadRegistros(); }
+    if(name==='uso' && isAdmin()){ loadUso(); }
     if(name==='expediente') loadExp();
     if(name==='proveedores' && isAdmin()) loadProv();
     if(name==='ordenpago') initOrdenPago();
@@ -1325,6 +1343,7 @@
     var bb=document.getElementById('backup-box'); if(bb) bb.style.display = isAdmin()?'':'none';
     var ti=document.getElementById('tab-informe-btn'); if(ti) ti.style.display = isAdmin()?'':'none';
     var trd=document.getElementById('tab-repdir-btn'); if(trd) trd.style.display = isAdmin()?'':'none';
+    var tus=document.getElementById('tab-uso-btn'); if(tus) tus.style.display = isAdmin()?'':'none';
     var nr=document.getElementById('nav-reportes'); if(nr) nr.style.display = isAdmin()?'':'none';
     var trg=document.getElementById('tab-registros-btn'); if(trg) trg.style.display = isAdmin()?'':'none';
     var tex=document.getElementById('tab-expedientes-btn'); if(tex) tex.style.display = isAdmin()?'':'none';
@@ -3490,6 +3509,135 @@
     var ex=document.getElementById('altas-export'); if(ex) ex.addEventListener('click', exportAltasCSV);
     var cl=document.getElementById('alta-close'); if(cl) cl.addEventListener('click', function(){ document.getElementById('alta-modal').classList.remove('open'); });
     var md=document.getElementById('alta-modal'); if(md) md.addEventListener('click', function(e){ if(e.target===md) md.classList.remove('open'); });
+  })();
+
+  // ===================== INFORME DE USO DEL PROGRAMA =====================
+  var USO_DATA=null;
+  function usoMoney(n){ n=Number(n)||0; return '$'+n.toLocaleString('es-MX',{minimumFractionDigits:2,maximumFractionDigits:2}); }
+  async function loadUso(){
+    var body=document.getElementById('uso-body'); if(!body) return; body.innerHTML='Cargando…';
+    var desde=(document.getElementById('uso-desde')||{}).value||''; var hasta=(document.getElementById('uso-hasta')||{}).value||'';
+    var qs=[]; if(desde) qs.push('desde='+encodeURIComponent(desde)); if(hasta) qs.push('hasta='+encodeURIComponent(hasta));
+    try{ var r=await api(USO+(qs.length?('?'+qs.join('&')):'')); var d=await r.json(); if(!r.ok) throw new Error(d.error||('HTTP '+r.status));
+      USO_DATA=d; renderUso(d);
+    }catch(e){ body.innerHTML='<span style="color:#b23b3b">Error: '+esc(e.message)+'</span>'; }
+  }
+  function renderUso(d){
+    var body=document.getElementById('uso-body'); if(!body) return;
+    var t=d.titulares||{}, s=d.servicios||{}, pg=d.pagos||{}, m=d.montos||{};
+    var rango = (d.rango&&(d.rango.desde||d.rango.hasta)) ? ('Periodo: '+(d.rango.desde||'inicio')+' a '+(d.rango.hasta||'hoy')) : 'Acumulado (todo el histórico)';
+    var card='background:#fff;border:1px solid var(--border);border-radius:12px;padding:14px 16px;margin-bottom:14px;';
+    var h='<div style="color:#767676;font-size:12.5px;margin-bottom:10px;">'+esc(rango)+'</div>';
+    // 1) Titulares
+    var tTot=t.total||((t.base||0)+(t.voluntario||0)); var pct=function(n){ return tTot>0?((n/tTot*100).toFixed(1)+'%'):'—'; };
+    h+='<div style="'+card+'"><div style="font-weight:800;color:var(--brown-deep);margin-bottom:8px;">1 · Titulares dados de alta</div>'+
+      '<div style="display:flex;gap:18px;flex-wrap:wrap;">'+
+      usoTile('Padrón base', t.base||0, false, pct(t.base||0))+
+      usoTile('Registro voluntario', t.voluntario||0, false, pct(t.voluntario||0))+
+      usoTile('Total titulares', tTot, true)+
+      '</div>'+
+      '<div style="margin-top:12px;height:14px;border-radius:7px;overflow:hidden;display:flex;background:#eef2f3;max-width:520px;">'+
+        '<div title="Padrón base" style="width:'+(tTot>0?(t.base/tTot*100):0)+'%;background:#9fb3bd;"></div>'+
+        '<div title="Registro voluntario" style="width:'+(tTot>0?(t.voluntario/tTot*100):0)+'%;background:#0E9A9C;"></div>'+
+      '</div>'+
+      '<div style="font-size:12px;color:#767676;margin-top:6px;"><span style="color:#9fb3bd;font-weight:800;">■</span> Padrón base '+pct(t.base||0)+' &nbsp; <span style="color:#0E9A9C;font-weight:800;">■</span> Registro voluntario '+pct(t.voluntario||0)+'</div>'+
+      '<div style="font-size:12px;color:#767676;margin-top:6px;">Los de registro voluntario solo cuentan cuando están aprobados. Registros aprobados en el sistema: '+(t.registrosAprobados||0)+'.</div></div>';
+    // 2) Servicios
+    var tipos=s.porTipo||{}; var tiposRows=Object.keys(tipos).sort(function(a,b){return tipos[b]-tipos[a];}).map(function(k){ return '<tr><td>'+esc(k)+'</td><td style="text-align:right">'+tipos[k]+'</td></tr>'; }).join('');
+    h+='<div style="'+card+'"><div style="font-weight:800;color:var(--brown-deep);margin-bottom:8px;">2 · Uso del programa (servicios)</div>'+
+      '<div style="display:flex;gap:18px;flex-wrap:wrap;margin-bottom:8px;">'+
+      usoTile('Solicitados', s.total||0)+ usoTile('Autorizados', s.autorizados||0)+ usoTile('En trámite', s.enTramite||0)+ usoTile('Cancelados', s.cancelados||0)+
+      '</div>'+
+      (tiposRows?('<table class="dtable" style="font-size:13px;"><thead><tr><th>Tipo de trámite</th><th style="text-align:right">Solicitudes</th></tr></thead><tbody>'+tiposRows+'</tbody></table>'):'<div style="color:#767676;font-size:13px;">Sin servicios en el periodo.</div>')+
+      '</div>';
+    // 3) Pagos + proveedores
+    var provRows=(pg.proveedores||[]).slice(0,15).map(function(p){ return '<tr><td>'+esc(p.proveedor)+'</td><td style="text-align:right">'+p.count+'</td><td style="text-align:right">'+usoMoney(p.monto)+'</td></tr>'; }).join('');
+    var tpRows=(pg.porTipo||[]).map(function(p){ return '<tr><td>'+esc(p.tipo)+'</td><td style="text-align:right">'+p.count+'</td><td style="text-align:right">'+usoMoney(p.monto)+'</td></tr>'; }).join('');
+    h+='<div style="'+card+'"><div style="font-weight:800;color:var(--brown-deep);margin-bottom:8px;">3 · Pagos</div>'+
+      '<div style="display:flex;gap:18px;flex-wrap:wrap;margin-bottom:10px;">'+usoTile('Órdenes pagadas', pg.numOrdenes||0)+usoTile('Total pagado', usoMoney(pg.totalPagado||0), true)+'</div>'+
+      (tpRows?('<div style="font-weight:700;font-size:13px;margin:6px 0 4px;color:var(--ochre-soft);">Pagado por tipo de trámite</div><table class="dtable" style="font-size:13px;"><thead><tr><th>Tipo</th><th style="text-align:right">Órdenes</th><th style="text-align:right">Monto</th></tr></thead><tbody>'+tpRows+'</tbody></table>'):'')+
+      (provRows?('<div style="font-weight:700;font-size:13px;margin:12px 0 4px;color:var(--ochre-soft);">Principales proveedores pagados</div><table class="dtable" style="font-size:13px;"><thead><tr><th>Proveedor</th><th style="text-align:right">Pagos</th><th style="text-align:right">Monto</th></tr></thead><tbody>'+provRows+'</tbody></table>'):'<div style="color:#767676;font-size:13px;">Sin pagos en el periodo.</div>')+
+      '</div>';
+    // 4) Cirugías / diagnósticos pagados
+    var cir=(d.cirugias||[]);
+    var cirRows=cir.slice(0,60).map(function(c){ return '<tr><td>'+esc(c.fecha)+'</td><td>'+esc(c.tipoTramite)+'</td><td>'+esc(c.servicio||'—')+'</td><td>'+esc(c.paciente||'')+'</td><td style="text-align:right">'+usoMoney(c.monto)+'</td></tr>'; }).join('');
+    h+='<div style="'+card+'"><div style="font-weight:800;color:var(--brown-deep);margin-bottom:8px;">4 · Cirugías / servicios pagados</div>'+
+      (cirRows?('<table class="dtable" style="font-size:13px;"><thead><tr><th>Fecha</th><th>Tipo</th><th>Cirugía / servicio</th><th>Paciente</th><th style="text-align:right">Monto</th></tr></thead><tbody>'+cirRows+'</tbody></table>'+(cir.length>60?('<div style="font-size:12px;color:#767676;margin-top:6px;">Mostrando 60 de '+cir.length+'. El Excel/PDF incluye todos.</div>'):'')):'<div style="color:#767676;font-size:13px;">Sin cirugías/servicios pagados en el periodo.</div>')+
+      '</div>';
+    // 5) Índice de uso (montos recibidos editables)
+    var ind = (d.indiceUso==null) ? '—' : ((d.indiceUso*100).toFixed(1)+'%');
+    var indColor = (d.indiceUso==null)?'#767676':(d.indiceUso>1?'#b23b3b':(d.indiceUso>0.8?'#b9770e':'#1e7e3e'));
+    h+='<div style="'+card+'border:2px solid '+indColor+';"><div style="font-weight:800;color:var(--brown-deep);margin-bottom:8px;">5 · Índice de uso</div>'+
+      '<div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;margin-bottom:8px;">'+
+        '<div><label style="font-size:12px;font-weight:700;display:block;">Recibido del SNTE</label><input id="uso-snte" type="text" value="'+esc(String(m.snte||0))+'" style="padding:9px;border:1px solid var(--border);border-radius:8px;width:160px;"></div>'+
+        '<div><label style="font-size:12px;font-weight:700;display:block;">Recibido de registros (aportaciones)</label><input id="uso-registros" type="text" value="'+esc(String(m.registros||0))+'" style="padding:9px;border:1px solid var(--border);border-radius:8px;width:200px;"></div>'+
+        '<button class="btn btn-primary btn-mini" id="uso-guardar" type="button">Guardar montos</button>'+
+        '<span id="uso-gmsg" style="font-size:12px;color:#1e7e3e;"></span>'+
+      '</div>'+
+      '<table class="dtable" style="font-size:13.5px;max-width:460px;"><tbody>'+
+        '<tr><td>Total recibido</td><td style="text-align:right;font-weight:700;">'+usoMoney(m.recibido||0)+'</td></tr>'+
+        '<tr><td>Total pagado en servicios</td><td style="text-align:right;font-weight:700;">'+usoMoney(pg.totalPagado||0)+'</td></tr>'+
+        '<tr><td style="font-weight:800;">Índice de uso (pagado ÷ recibido)</td><td style="text-align:right;font-weight:900;color:'+indColor+';">'+ind+'</td></tr>'+
+      '</tbody></table>'+
+      '<div style="font-size:12px;color:#767676;margin-top:6px;">Un índice por debajo de 100% significa que se ha pagado menos de lo recibido. El total recibido se guarda para el acumulado; el pagado respeta el filtro de fechas.</div>'+
+      '</div>';
+    body.innerHTML=h;
+    var g=document.getElementById('uso-guardar'); if(g) g.addEventListener('click', saveMontosUso);
+  }
+  function usoTile(lbl,val,big,sub){ return '<div style="min-width:120px;"><div style="font-size:'+(big?'24':'20')+'px;font-weight:900;color:'+(big?'var(--brown)':'var(--brown-deep)')+';">'+esc(String(val))+(sub?(' <span style="font-size:13px;font-weight:800;color:var(--ochre-soft);">'+esc(sub)+'</span>'):'')+'</div><div style="font-size:12px;color:#767676;">'+esc(lbl)+'</div></div>'; }
+  async function saveMontosUso(){
+    var snte=(document.getElementById('uso-snte')||{}).value||'0'; var registros=(document.getElementById('uso-registros')||{}).value||'0';
+    var msg=document.getElementById('uso-gmsg'); if(msg) msg.textContent='Guardando…';
+    try{ var r=await api(USO,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'set-montos', snte:snte, registros:registros})}); var d=await r.json(); if(!r.ok) throw new Error(d.error||('HTTP '+r.status));
+      if(msg) msg.textContent='✓ Guardado'; loadUso();
+    }catch(e){ if(msg){ msg.style.color='#b23b3b'; msg.textContent='Error: '+e.message; } }
+  }
+  function usoRango(){ var d=USO_DATA&&USO_DATA.rango; return (d&&(d.desde||d.hasta))?('Periodo '+(d.desde||'inicio')+' a '+(d.hasta||'hoy')):'Acumulado'; }
+  function exportUsoCSV(){
+    var d=USO_DATA; if(!d){ alert('Primero carga el informe.'); return; }
+    var esc=function(v){ v=String(v==null?'':v); return /[",\n]/.test(v)?('"'+v.replace(/"/g,'""')+'"'):v; };
+    var L=[]; L.push('PASEM - Informe de uso ('+usoRango()+')'); L.push('');
+    var tt=d.titulares.total||((d.titulares.base||0)+(d.titulares.voluntario||0)); var pc=function(n){ return tt>0?((n/tt*100).toFixed(1)+'%'):''; };
+    L.push('TITULARES,Cantidad,%'); L.push('Padrón base,'+(d.titulares.base||0)+','+pc(d.titulares.base||0)); L.push('Registro voluntario,'+(d.titulares.voluntario||0)+','+pc(d.titulares.voluntario||0)); L.push('Total,'+tt+',100%'); L.push('');
+    L.push('SERVICIOS'); L.push('Solicitados,'+(d.servicios.total||0)); L.push('Autorizados,'+(d.servicios.autorizados||0)); L.push('En trámite,'+(d.servicios.enTramite||0)); L.push('Cancelados,'+(d.servicios.cancelados||0)); L.push('');
+    L.push('Tipo de trámite,Solicitudes'); var tp=d.servicios.porTipo||{}; Object.keys(tp).forEach(function(k){ L.push(esc(k)+','+tp[k]); }); L.push('');
+    L.push('PROVEEDORES PAGADOS,Pagos,Monto'); (d.pagos.proveedores||[]).forEach(function(p){ L.push(esc(p.proveedor)+','+p.count+','+p.monto); }); L.push('');
+    L.push('CIRUGÍAS / SERVICIOS PAGADOS'); L.push('Fecha,Tipo,Cirugía/servicio,Paciente,Hospital,Monto');
+    (d.cirugias||[]).forEach(function(c){ L.push([esc(c.fecha),esc(c.tipoTramite),esc(c.servicio),esc(c.paciente),esc(c.hospital),c.monto].join(',')); }); L.push('');
+    L.push('ÍNDICE DE USO'); L.push('Recibido SNTE,'+(d.montos.snte||0)); L.push('Recibido registros,'+(d.montos.registros||0)); L.push('Total recibido,'+(d.montos.recibido||0)); L.push('Total pagado,'+(d.pagos.totalPagado||0)); L.push('Índice de uso,'+(d.indiceUso==null?'':((d.indiceUso*100).toFixed(1)+'%')));
+    var blob=new Blob(['\ufeff'+L.join('\n')],{type:'text/csv;charset=utf-8;'}); var url=URL.createObjectURL(blob); var a=document.createElement('a'); a.href=url; a.download='Informe-uso-PASEM.csv'; a.click(); setTimeout(function(){URL.revokeObjectURL(url);},4000);
+  }
+  async function exportUsoPDF(){
+    var d=USO_DATA; if(!d){ alert('Primero carga el informe.'); return; }
+    var ok=await ensureJsPDF(); if(!ok){ alert('No se pudo cargar el generador de PDF.'); return; }
+    var jsPDF=window.jspdf.jsPDF; var doc=new jsPDF({unit:'mm',format:'letter'}); var M=14; var logo=null; try{ logo=await loadImgData('/img/snte26.jpg'); }catch(e){}
+    if(logo){ var lw=24,lh=lw*logo.h/logo.w; doc.addImage(logo.data,'JPEG',M,10,lw,lh); }
+    doc.setFontSize(15); doc.setTextColor('#DD6B20'); doc.text('PASEM · Informe de uso del programa', M+28, 16);
+    doc.setFontSize(9); doc.setTextColor('#555'); doc.text('Sección 26 del SNTE · '+usoRango()+' · Generado: '+new Date().toLocaleString('es-MX'), M+28, 22);
+    var y=34;
+    function sec(title){ doc.setFontSize(11); doc.setTextColor('#0E9A9C'); doc.text(title, M, y); y+=2; }
+    sec('1 · Titulares');
+    var ttp=d.titulares.total||((d.titulares.base||0)+(d.titulares.voluntario||0)); var pcp=function(n){ return ttp>0?((n/ttp*100).toFixed(1)+'%'):'—'; };
+    doc.autoTable({startY:y+1,head:[['Titulares','Cantidad','%']],body:[['Padrón base',String(d.titulares.base||0),pcp(d.titulares.base||0)],['Registro voluntario',String(d.titulares.voluntario||0),pcp(d.titulares.voluntario||0)],['Total',String(ttp),'100%']],margin:{left:M,right:M},styles:{fontSize:9,cellPadding:1.6},headStyles:{fillColor:[221,107,32]},columnStyles:{1:{halign:'right'},2:{halign:'right'}}}); y=doc.lastAutoTable.finalY+7;
+    sec('2 · Servicios');
+    var tp=d.servicios.porTipo||{}; var tpBody=[['Solicitados',String(d.servicios.total||0)],['Autorizados',String(d.servicios.autorizados||0)],['En trámite',String(d.servicios.enTramite||0)],['Cancelados',String(d.servicios.cancelados||0)]].concat(Object.keys(tp).map(function(k){return [k,String(tp[k])];}));
+    doc.autoTable({startY:y+1,body:tpBody,margin:{left:M},styles:{fontSize:9,cellPadding:1.6},theme:'plain',columnStyles:{0:{fontStyle:'bold'},1:{halign:'right'}}}); y=doc.lastAutoTable.finalY+7;
+    sec('3 · Pagos — principales proveedores');
+    doc.autoTable({startY:y+1,head:[['Proveedor','Pagos','Monto']],body:(d.pagos.proveedores||[]).map(function(p){return [p.proveedor,String(p.count),usoMoney(p.monto)];}).concat([['TOTAL PAGADO','',usoMoney(d.pagos.totalPagado||0)]]),margin:{left:M,right:M},styles:{fontSize:8.5,cellPadding:1.6},headStyles:{fillColor:[221,107,32]},columnStyles:{1:{halign:'right'},2:{halign:'right'}}}); y=doc.lastAutoTable.finalY+7;
+    if(y>230){ doc.addPage(); y=20; }
+    sec('4 · Cirugías / servicios pagados');
+    doc.autoTable({startY:y+1,head:[['Fecha','Tipo','Cirugía/servicio','Paciente','Monto']],body:(d.cirugias||[]).map(function(c){return [c.fecha,c.tipoTramite,c.servicio||'—',c.paciente||'',usoMoney(c.monto)];}),margin:{left:M,right:M},styles:{fontSize:8,cellPadding:1.4},headStyles:{fillColor:[221,107,32]},columnStyles:{4:{halign:'right'}}}); y=doc.lastAutoTable.finalY+7;
+    if(y>235){ doc.addPage(); y=20; }
+    sec('5 · Índice de uso');
+    var ind=d.indiceUso==null?'—':((d.indiceUso*100).toFixed(1)+'%');
+    doc.autoTable({startY:y+1,body:[['Recibido del SNTE',usoMoney(d.montos.snte||0)],['Recibido de registros',usoMoney(d.montos.registros||0)],['Total recibido',usoMoney(d.montos.recibido||0)],['Total pagado en servicios',usoMoney(d.pagos.totalPagado||0)],['Índice de uso (pagado ÷ recibido)',ind]],margin:{left:M},styles:{fontSize:9.5,cellPadding:2},theme:'plain',columnStyles:{0:{fontStyle:'bold'},1:{halign:'right'}}});
+    doc.save('Informe-uso-PASEM.pdf');
+  }
+  (function(){
+    var a=document.getElementById('uso-aplicar'); if(a) a.addEventListener('click', loadUso);
+    var l=document.getElementById('uso-limpiar'); if(l) l.addEventListener('click', function(){ var dd=document.getElementById('uso-desde'), hh=document.getElementById('uso-hasta'); if(dd)dd.value=''; if(hh)hh.value=''; loadUso(); });
+    var px=document.getElementById('uso-pdf'); if(px) px.addEventListener('click', exportUsoPDF);
+    var xx=document.getElementById('uso-xls'); if(xx) xx.addEventListener('click', exportUsoCSV);
   })();
 
   // ===================== INFORME A DIRECCIÓN =====================
