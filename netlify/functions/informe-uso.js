@@ -1,5 +1,6 @@
 import { getStore } from '@netlify/blobs';
 import crypto from 'node:crypto';
+import BASE_PADRON from './lib/beneficiarios.json';
 function makeStore(name){ const siteID=process.env.NETLIFY_SITE_ID||process.env.SITE_ID; const token=process.env.NETLIFY_API_TOKEN||process.env.NETLIFY_AUTH_TOKEN; if(siteID&&token) return getStore({name,siteID,token}); return getStore(name); }
 const SECRET = process.env.SESSION_SECRET || 'pasem-secret-cambiar';
 function b64url(buf){ return Buffer.from(buf).toString('base64').replace(/=+$/,'').replace(/\+/g,'-').replace(/\//g,'_'); }
@@ -33,9 +34,11 @@ export const handler = async (event) => {
   const inRange=(d)=>{ d=ymd(d); if(!d) return !desde && !hasta; if(desde && d<desde) return false; if(hasta && d>hasta) return false; return true; };
 
   // --- Titulares: padrón base vs registro voluntario (aprobados) ---
+  // El padrón base vive en el archivo base (beneficiarios.json); los registros voluntarios/altas en pasem-titulares.
+  const tBase = Array.isArray(BASE_PADRON) ? BASE_PADRON.length : 0;
   const tits=await listAll('pasem-titulares');
-  let tBase=0, tVol=0, tOtro=0;
-  tits.forEach(t=>{ const o=String(t.origen||'').toLowerCase(); if(o==='base') tBase++; else if(o==='registro-voluntario') tVol++; else tOtro++; });
+  let tVol=0, tOtro=0;
+  tits.forEach(t=>{ const o=String(t.origen||'').toLowerCase(); if(o==='registro-voluntario') tVol++; else tOtro++; });
   // Verificación cruzada: registros aprobados
   const regs=await listAll('pasem-registros');
   const regsAprob=regs.filter(r=>String(r.estado||'')==='aprobado').length;
@@ -69,7 +72,7 @@ export const handler = async (event) => {
 
   return {statusCode:200,headers,body:JSON.stringify({
     ok:true, rango:{desde,hasta},
-    titulares:{ base:tBase, voluntario:tVol, otro:tOtro, total:tits.length, registrosAprobados:regsAprob },
+    titulares:{ base:tBase, voluntario:tVol, otro:tOtro, total:(tBase+tVol+tOtro), registrosAprobados:regsAprob },
     servicios:{ total:sols.length, autorizados:sAut, cancelados:sCanc, enTramite:sTram, porTipo:porTipoServicio },
     pagos:{ totalPagado, numOrdenes:ords.length, proveedores:rankProveedores, porTipo:rankTipoPago },
     cirugias,

@@ -3529,19 +3529,21 @@
     var card='background:#fff;border:1px solid var(--border);border-radius:12px;padding:14px 16px;margin-bottom:14px;';
     var h='<div style="color:#767676;font-size:12.5px;margin-bottom:10px;">'+esc(rango)+'</div>';
     // 1) Titulares
-    var tTot=t.total||((t.base||0)+(t.voluntario||0)); var pct=function(n){ return tTot>0?((n/tTot*100).toFixed(1)+'%'):'—'; };
+    var tOtro=t.otro||0; var tTot=t.total||((t.base||0)+(t.voluntario||0)+tOtro); var pct=function(n){ return tTot>0?((n/tTot*100).toFixed(1)+'%'):'—'; };
     h+='<div style="'+card+'"><div style="font-weight:800;color:var(--brown-deep);margin-bottom:8px;">1 · Titulares dados de alta</div>'+
       '<div style="display:flex;gap:18px;flex-wrap:wrap;">'+
       usoTile('Padrón base', t.base||0, false, pct(t.base||0))+
       usoTile('Registro voluntario', t.voluntario||0, false, pct(t.voluntario||0))+
+      (tOtro>0?usoTile('Dados de alta (otro flujo)', tOtro, false, pct(tOtro)):'')+
       usoTile('Total titulares', tTot, true)+
       '</div>'+
       '<div style="margin-top:12px;height:14px;border-radius:7px;overflow:hidden;display:flex;background:#eef2f3;max-width:520px;">'+
         '<div title="Padrón base" style="width:'+(tTot>0?(t.base/tTot*100):0)+'%;background:#9fb3bd;"></div>'+
         '<div title="Registro voluntario" style="width:'+(tTot>0?(t.voluntario/tTot*100):0)+'%;background:#0E9A9C;"></div>'+
+        (tOtro>0?('<div title="Otro flujo" style="width:'+(t.otro/tTot*100)+'%;background:#DD6B20;"></div>'):'')+
       '</div>'+
-      '<div style="font-size:12px;color:#767676;margin-top:6px;"><span style="color:#9fb3bd;font-weight:800;">■</span> Padrón base '+pct(t.base||0)+' &nbsp; <span style="color:#0E9A9C;font-weight:800;">■</span> Registro voluntario '+pct(t.voluntario||0)+'</div>'+
-      '<div style="font-size:12px;color:#767676;margin-top:6px;">Los de registro voluntario solo cuentan cuando están aprobados. Registros aprobados en el sistema: '+(t.registrosAprobados||0)+'.</div></div>';
+      '<div style="font-size:12px;color:#767676;margin-top:6px;"><span style="color:#9fb3bd;font-weight:800;">■</span> Padrón base '+pct(t.base||0)+' &nbsp; <span style="color:#0E9A9C;font-weight:800;">■</span> Registro voluntario '+pct(t.voluntario||0)+(tOtro>0?(' &nbsp; <span style="color:#DD6B20;font-weight:800;">■</span> Otro flujo '+pct(tOtro)):'')+'</div>'+
+      '<div style="font-size:12px;color:#767676;margin-top:6px;">El padrón base es el listado original de titulares. Los de registro voluntario solo cuentan cuando están aprobados (aprobados en el sistema: '+(t.registrosAprobados||0)+').</div></div>';
     // 2) Servicios
     var tipos=s.porTipo||{}; var tiposRows=Object.keys(tipos).sort(function(a,b){return tipos[b]-tipos[a];}).map(function(k){ return '<tr><td>'+esc(k)+'</td><td style="text-align:right">'+tipos[k]+'</td></tr>'; }).join('');
     h+='<div style="'+card+'"><div style="font-weight:800;color:var(--brown-deep);margin-bottom:8px;">2 · Uso del programa (servicios)</div>'+
