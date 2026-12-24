@@ -3189,11 +3189,21 @@
     // Entregado a FERPTTE (con fecha)
     var fpt=ov.querySelector('#rc-ferptte');
     if(fpt) fpt.addEventListener('click', async function(){
-      if(x.entregadoFerptte){ if(!confirm('¿Quitar la marca de entregado a FERPTTE?')) return;
-        try{ var r=await api(REGISTROS,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'set-ferptte', id:x.id, entregado:false})}); var d=await r.json(); if(!r.ok) throw new Error(d.error||('HTTP '+r.status));
-          x.entregadoFerptte=false; x.entregadoFerptteAt=''; fpt.textContent='📤 Marcar entregado a FERPTTE'; fpt.style.color='#6b4ba3'; loadRegistros(); }catch(e){ alert('No se pudo: '+e.message); }
-        return; }
       var hoy=new Date().toISOString().slice(0,10);
+      if(x.entregadoFerptte){
+        // Ya marcado: permite EDITAR la fecha; vacío = quitar la marca
+        var nueva=prompt('Editar la fecha de entrega a FERPTTE (AAAA-MM-DD).\nDeja el campo vacío y Aceptar para QUITAR la marca.', x.entregadoFerptteAt||hoy);
+        if(nueva==null) return; nueva=String(nueva).trim();
+        if(nueva===''){ if(!confirm('¿Quitar la marca de entregado a FERPTTE?')) return;
+          try{ var r=await api(REGISTROS,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'set-ferptte', id:x.id, entregado:false})}); var d=await r.json(); if(!r.ok) throw new Error(d.error||('HTTP '+r.status));
+            x.entregadoFerptte=false; x.entregadoFerptteAt=''; fpt.textContent='📤 Marcar entregado a FERPTTE'; fpt.style.color='#6b4ba3'; loadRegistros(); }catch(e){ alert('No se pudo: '+e.message); }
+          return; }
+        if(!/^\d{4}-\d{2}-\d{2}$/.test(nueva)){ alert('Fecha inválida. Usa el formato AAAA-MM-DD.'); return; }
+        try{ var r=await api(REGISTROS,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'set-ferptte', id:x.id, entregado:true, fecha:nueva})}); var d=await r.json(); if(!r.ok) throw new Error(d.error||('HTTP '+r.status));
+          x.entregadoFerptteAt=d.at; fpt.textContent='📤 Entregado a FERPTTE ✓ '+d.at; fpt.style.color='#5b3fb0'; loadRegistros();
+        }catch(e){ alert('No se pudo: '+e.message); }
+        return;
+      }
       var fecha=prompt('Fecha en que se entregaron los formatos a FERPTTE (AAAA-MM-DD):', hoy);
       if(fecha==null) return; fecha=String(fecha).trim(); if(!/^\d{4}-\d{2}-\d{2}$/.test(fecha)){ alert('Fecha inválida. Usa el formato AAAA-MM-DD.'); return; }
       try{ var r=await api(REGISTROS,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'set-ferptte', id:x.id, entregado:true, fecha:fecha})}); var d=await r.json(); if(!r.ok) throw new Error(d.error||('HTTP '+r.status));
@@ -3528,57 +3538,34 @@
     var rango = (d.rango&&(d.rango.desde||d.rango.hasta)) ? ('Periodo: '+(d.rango.desde||'inicio')+' a '+(d.rango.hasta||'hoy')) : 'Acumulado (todo el histórico)';
     var card='background:#fff;border:1px solid var(--border);border-radius:12px;padding:14px 16px;margin-bottom:14px;';
     var h='<div style="color:#767676;font-size:12.5px;margin-bottom:10px;">'+esc(rango)+'</div>';
-    // 1) Titulares
-    var tOtro=t.otro||0; var tTot=t.total||((t.base||0)+(t.voluntario||0)+tOtro); var pct=function(n){ return tTot>0?((n/tTot*100).toFixed(1)+'%'):'—'; };
-    h+='<div style="'+card+'"><div style="font-weight:800;color:var(--brown-deep);margin-bottom:8px;">1 · Titulares dados de alta</div>'+
-      '<div style="display:flex;gap:18px;flex-wrap:wrap;">'+
-      usoTile('Padrón base', t.base||0, false, pct(t.base||0))+
-      usoTile('Registro voluntario', t.voluntario||0, false, pct(t.voluntario||0))+
-      (tOtro>0?usoTile('Dados de alta (otro flujo)', tOtro, false, pct(tOtro)):'')+
-      usoTile('Total titulares', tTot, true)+
+    // ===== 1) Titulares — afiliación (sin sumar; % de afiliados vs padrón base) =====
+    var base=t.base||0, vol=t.voluntario||0, otro=t.otro||0;
+    var pctAfil = base>0 ? (vol/base*100) : 0;
+    h+='<div style="'+card+'"><div style="font-weight:800;color:var(--brown-deep);margin-bottom:8px;">1 · Afiliación de titulares</div>'+
+      '<div style="display:flex;gap:28px;flex-wrap:wrap;align-items:flex-end;">'+
+      usoTile('Padrón base (universo)', base, false)+
+      usoTile('Afiliados por registro voluntario', vol, false)+
+      '<div style="min-width:120px;"><div style="font-size:30px;font-weight:900;color:var(--brown);">'+pctAfil.toFixed(1)+'%</div><div style="font-size:12px;color:#767676;">% de afiliación (vs padrón base)</div></div>'+
+      (otro>0?usoTile('Dados de alta (otro flujo)', otro, false):'')+
       '</div>'+
-      '<div style="margin-top:12px;height:14px;border-radius:7px;overflow:hidden;display:flex;background:#eef2f3;max-width:520px;">'+
-        '<div title="Padrón base" style="width:'+(tTot>0?(t.base/tTot*100):0)+'%;background:#9fb3bd;"></div>'+
-        '<div title="Registro voluntario" style="width:'+(tTot>0?(t.voluntario/tTot*100):0)+'%;background:#0E9A9C;"></div>'+
-        (tOtro>0?('<div title="Otro flujo" style="width:'+(t.otro/tTot*100)+'%;background:#DD6B20;"></div>'):'')+
+      '<div style="margin-top:12px;height:16px;border-radius:8px;overflow:hidden;background:#eef2f3;max-width:520px;">'+
+        '<div title="Afiliación" style="width:'+Math.min(100,pctAfil)+'%;height:100%;background:#0E9A9C;"></div>'+
       '</div>'+
-      '<div style="font-size:12px;color:#767676;margin-top:6px;"><span style="color:#9fb3bd;font-weight:800;">■</span> Padrón base '+pct(t.base||0)+' &nbsp; <span style="color:#0E9A9C;font-weight:800;">■</span> Registro voluntario '+pct(t.voluntario||0)+(tOtro>0?(' &nbsp; <span style="color:#DD6B20;font-weight:800;">■</span> Otro flujo '+pct(tOtro)):'')+'</div>'+
-      '<div style="font-size:12px;color:#767676;margin-top:6px;">El padrón base es el listado original de titulares. Los de registro voluntario solo cuentan cuando están aprobados (aprobados en el sistema: '+(t.registrosAprobados||0)+').</div></div>';
-    // 2) Servicios
-    var tipos=s.porTipo||{}; var tiposRows=Object.keys(tipos).sort(function(a,b){return tipos[b]-tipos[a];}).map(function(k){ return '<tr><td>'+esc(k)+'</td><td style="text-align:right">'+tipos[k]+'</td></tr>'; }).join('');
-    h+='<div style="'+card+'"><div style="font-weight:800;color:var(--brown-deep);margin-bottom:8px;">2 · Uso del programa (servicios)</div>'+
-      '<div style="display:flex;gap:18px;flex-wrap:wrap;margin-bottom:8px;">'+
-      usoTile('Solicitados', s.total||0)+ usoTile('Autorizados', s.autorizados||0)+ usoTile('En trámite', s.enTramite||0)+ usoTile('Cancelados', s.cancelados||0)+
-      '</div>'+
-      (tiposRows?('<table class="dtable" style="font-size:13px;"><thead><tr><th>Tipo de trámite</th><th style="text-align:right">Solicitudes</th></tr></thead><tbody>'+tiposRows+'</tbody></table>'):'<div style="color:#767676;font-size:13px;">Sin servicios en el periodo.</div>')+
-      '</div>';
-    // 3) Pagos + proveedores
-    var provRows=(pg.proveedores||[]).slice(0,15).map(function(p){ return '<tr><td>'+esc(p.proveedor)+'</td><td style="text-align:right">'+p.count+'</td><td style="text-align:right">'+usoMoney(p.monto)+'</td></tr>'; }).join('');
-    var tpRows=(pg.porTipo||[]).map(function(p){ return '<tr><td>'+esc(p.tipo)+'</td><td style="text-align:right">'+p.count+'</td><td style="text-align:right">'+usoMoney(p.monto)+'</td></tr>'; }).join('');
-    h+='<div style="'+card+'"><div style="font-weight:800;color:var(--brown-deep);margin-bottom:8px;">3 · Pagos</div>'+
-      '<div style="display:flex;gap:18px;flex-wrap:wrap;margin-bottom:10px;">'+usoTile('Órdenes pagadas', pg.numOrdenes||0)+usoTile('Total pagado', usoMoney(pg.totalPagado||0), true)+'</div>'+
-      (tpRows?('<div style="font-weight:700;font-size:13px;margin:6px 0 4px;color:var(--ochre-soft);">Pagado por tipo de trámite</div><table class="dtable" style="font-size:13px;"><thead><tr><th>Tipo</th><th style="text-align:right">Órdenes</th><th style="text-align:right">Monto</th></tr></thead><tbody>'+tpRows+'</tbody></table>'):'')+
-      (provRows?('<div style="font-weight:700;font-size:13px;margin:12px 0 4px;color:var(--ochre-soft);">Principales proveedores pagados</div><table class="dtable" style="font-size:13px;"><thead><tr><th>Proveedor</th><th style="text-align:right">Pagos</th><th style="text-align:right">Monto</th></tr></thead><tbody>'+provRows+'</tbody></table>'):'<div style="color:#767676;font-size:13px;">Sin pagos en el periodo.</div>')+
-      '</div>';
-    // 4) Cirugías / diagnósticos pagados
-    var cir=(d.cirugias||[]);
-    var cirRows=cir.slice(0,60).map(function(c){ return '<tr><td>'+esc(c.fecha)+'</td><td>'+esc(c.tipoTramite)+'</td><td>'+esc(c.servicio||'—')+'</td><td>'+esc(c.paciente||'')+'</td><td style="text-align:right">'+usoMoney(c.monto)+'</td></tr>'; }).join('');
-    h+='<div style="'+card+'"><div style="font-weight:800;color:var(--brown-deep);margin-bottom:8px;">4 · Cirugías / servicios pagados</div>'+
-      (cirRows?('<table class="dtable" style="font-size:13px;"><thead><tr><th>Fecha</th><th>Tipo</th><th>Cirugía / servicio</th><th>Paciente</th><th style="text-align:right">Monto</th></tr></thead><tbody>'+cirRows+'</tbody></table>'+(cir.length>60?('<div style="font-size:12px;color:#767676;margin-top:6px;">Mostrando 60 de '+cir.length+'. El Excel/PDF incluye todos.</div>'):'')):'<div style="color:#767676;font-size:13px;">Sin cirugías/servicios pagados en el periodo.</div>')+
-      '</div>';
-    // 5) Índice de uso (montos recibidos editables)
+      '<div style="font-size:12px;color:#767676;margin-top:6px;">De los '+base.toLocaleString('es-MX')+' titulares del padrón base, '+vol.toLocaleString('es-MX')+' se han afiliado por registro voluntario ('+pctAfil.toFixed(1)+'%). Registros aprobados en el sistema: '+(t.registrosAprobados||0)+'.</div></div>';
+
+    // ===== 2) Índice de uso =====
     var ind = (d.indiceUso==null) ? '—' : ((d.indiceUso*100).toFixed(1)+'%');
     var indColor = (d.indiceUso==null)?'#767676':(d.indiceUso>1?'#b23b3b':(d.indiceUso>0.8?'#b9770e':'#1e7e3e'));
     var pd=m.pagoDirecto||{titulares:0,monto:0}; var fe=m.ferptte||{titulares:0,monto:0,pendientes:0}; var unit=m.montoUnitario||3600;
-    var mesPasado=''; try{ var mc=new Date((m.mesCorte||'')+'T00:00:00'); mc.setDate(0); mesPasado=mc.toLocaleDateString('es-MX',{month:'long',year:'numeric'}); }catch(e){}
-    h+='<div style="'+card+'border:2px solid '+indColor+';"><div style="font-weight:800;color:var(--brown-deep);margin-bottom:8px;">5 · Índice de uso</div>'+
+    var corteTxt=''; try{ var mc=new Date((m.mesCorte||'')+'T00:00:00'); corteTxt=mc.toLocaleDateString('es-MX',{day:'numeric',month:'long',year:'numeric'}); }catch(e){}
+    h+='<div style="'+card+'border:2px solid '+indColor+';"><div style="font-weight:800;color:var(--brown-deep);margin-bottom:8px;">2 · Índice de uso</div>'+
       '<div style="font-weight:700;font-size:13px;margin:2px 0 6px;color:var(--ochre-soft);">Aportaciones recibidas (calculadas a '+usoMoney(unit)+' por titular)</div>'+
       '<table class="dtable" style="font-size:13.5px;max-width:560px;"><tbody>'+
         '<tr><td>Pago directo (aprobados)</td><td style="text-align:right;">'+pd.titulares+' × '+usoMoney(unit)+'</td><td style="text-align:right;font-weight:700;">'+usoMoney(pd.monto||0)+'</td></tr>'+
-        '<tr><td>FERPTTE (entregados hasta '+esc(mesPasado||'el mes pasado')+')</td><td style="text-align:right;">'+fe.titulares+' × '+usoMoney(unit)+'</td><td style="text-align:right;font-weight:700;">'+usoMoney(fe.monto||0)+'</td></tr>'+
+        '<tr><td>FERPTTE (cobrado · entregados hasta el '+esc(corteTxt||'corte')+')</td><td style="text-align:right;">'+fe.titulares+' × '+usoMoney(unit)+'</td><td style="text-align:right;font-weight:700;">'+usoMoney(fe.monto||0)+'</td></tr>'+
         '<tr><td style="font-weight:800;">Subtotal aportaciones</td><td></td><td style="text-align:right;font-weight:800;">'+usoMoney(m.aportaciones||0)+'</td></tr>'+
       '</tbody></table>'+
-      (fe.pendientes>0?('<div style="font-size:12px;color:#b9770e;margin:6px 0;">⏳ '+fe.pendientes+' titular(es) entregados a FERPTTE este mes; FERPTTE los paga el próximo mes, aún no se cuentan.</div>'):'')+
+      (fe.pendientes>0?('<div style="font-size:12px;color:#b9770e;margin:6px 0;">⏳ '+fe.pendientes+' titular(es) entregados a FERPTTE después del corte; FERPTTE los paga el próximo mes, aún no se cuentan.</div>'):'')+
       '<div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;margin:10px 0 8px;">'+
         '<div><label style="font-size:12px;font-weight:700;display:block;">Recibido del SNTE (adicional)</label><input id="uso-snte" type="text" value="'+esc(String(m.snte||0))+'" style="padding:9px;border:1px solid var(--border);border-radius:8px;width:180px;"></div>'+
         '<button class="btn btn-primary btn-mini" id="uso-guardar" type="button">Guardar SNTE</button>'+
@@ -3591,7 +3578,36 @@
         '<tr><td>Total pagado en servicios</td><td style="text-align:right;font-weight:700;">'+usoMoney(pg.totalPagado||0)+'</td></tr>'+
         '<tr><td style="font-weight:800;">Índice de uso (pagado ÷ recibido)</td><td style="text-align:right;font-weight:900;color:'+indColor+';">'+ind+'</td></tr>'+
       '</tbody></table>'+
-      '<div style="font-size:12px;color:#767676;margin-top:6px;">Las aportaciones se calculan solas: pago directo aprobado y FERPTTE ya cobrado (entregados en meses cerrados). El SNTE se captura aparte. Un índice por debajo de 100% significa que se ha pagado menos de lo recibido.</div>'+
+      '<div style="font-size:12px;color:#767676;margin-top:6px;">Pago directo: aprobado. FERPTTE: todo lo entregado hasta el día 15 del mes se cobra ese mes. El SNTE se captura aparte. Un índice por debajo de 100% significa que se ha pagado menos de lo recibido.</div>'+
+      '</div>';
+
+    // ===== 3) Uso del programa (servicios) =====
+    var tipos=s.porTipo||{}; var tiposRows=Object.keys(tipos).sort(function(a,b){return tipos[b]-tipos[a];}).map(function(k){ return '<tr><td>'+esc(k)+'</td><td style="text-align:right">'+tipos[k]+'</td></tr>'; }).join('');
+    h+='<div style="'+card+'"><div style="font-weight:800;color:var(--brown-deep);margin-bottom:8px;">3 · Uso del programa (servicios)</div>'+
+      '<div style="display:flex;gap:18px;flex-wrap:wrap;margin-bottom:8px;">'+
+      usoTile('Solicitados', s.total||0)+ usoTile('Autorizados', s.autorizados||0)+ usoTile('En trámite', s.enTramite||0)+ usoTile('Cancelados', s.cancelados||0)+
+      '</div>'+
+      (tiposRows?('<table class="dtable" style="font-size:13px;"><thead><tr><th>Tipo de trámite</th><th style="text-align:right">Solicitudes</th></tr></thead><tbody>'+tiposRows+'</tbody></table>'):'<div style="color:#767676;font-size:13px;">Sin servicios en el periodo.</div>')+
+      '</div>';
+
+    // ===== 4) Pagos (totales y por tipo) =====
+    var tpRows=(pg.porTipo||[]).map(function(p){ return '<tr><td>'+esc(p.tipo)+'</td><td style="text-align:right">'+p.count+'</td><td style="text-align:right">'+usoMoney(p.monto)+'</td></tr>'; }).join('');
+    h+='<div style="'+card+'"><div style="font-weight:800;color:var(--brown-deep);margin-bottom:8px;">4 · Pagos</div>'+
+      '<div style="display:flex;gap:18px;flex-wrap:wrap;margin-bottom:10px;">'+usoTile('Órdenes pagadas', pg.numOrdenes||0)+usoTile('Total pagado', usoMoney(pg.totalPagado||0), true)+'</div>'+
+      (tpRows?('<div style="font-weight:700;font-size:13px;margin:6px 0 4px;color:var(--ochre-soft);">Pagado por tipo de trámite</div><table class="dtable" style="font-size:13px;"><thead><tr><th>Tipo</th><th style="text-align:right">Órdenes</th><th style="text-align:right">Monto</th></tr></thead><tbody>'+tpRows+'</tbody></table>'):'<div style="color:#767676;font-size:13px;">Sin pagos en el periodo.</div>')+
+      '</div>';
+
+    // ===== 5) Resumen de pagos a proveedores =====
+    var provRows=(pg.proveedores||[]).map(function(p){ return '<tr><td>'+esc(p.proveedor)+'</td><td style="text-align:right">'+p.count+'</td><td style="text-align:right">'+usoMoney(p.monto)+'</td></tr>'; }).join('');
+    h+='<div style="'+card+'"><div style="font-weight:800;color:var(--brown-deep);margin-bottom:8px;">5 · Resumen de pagos a proveedores</div>'+
+      (provRows?('<table class="dtable" style="font-size:13px;"><thead><tr><th>Proveedor</th><th style="text-align:right">Pagos</th><th style="text-align:right">Monto total</th></tr></thead><tbody>'+provRows+'<tr><td style="font-weight:800;">TOTAL</td><td></td><td style="text-align:right;font-weight:800;">'+usoMoney(pg.totalPagado||0)+'</td></tr></tbody></table>'):'<div style="color:#767676;font-size:13px;">Sin pagos a proveedores en el periodo.</div>')+
+      '</div>';
+
+    // ===== 6) Cirugías / servicios pagados (con proveedor) =====
+    var cir=(d.cirugias||[]);
+    var cirRows=cir.slice(0,60).map(function(c){ return '<tr><td>'+esc(c.fecha)+'</td><td>'+esc(c.tipoTramite)+'</td><td>'+esc(c.servicio||'—')+'</td><td>'+esc(c.paciente||'')+'</td><td>'+esc(c.proveedor||'—')+'</td><td style="text-align:right">'+usoMoney(c.monto)+'</td></tr>'; }).join('');
+    h+='<div style="'+card+'"><div style="font-weight:800;color:var(--brown-deep);margin-bottom:8px;">6 · Cirugías / servicios pagados</div>'+
+      (cirRows?('<table class="dtable" style="font-size:12.5px;"><thead><tr><th>Fecha</th><th>Tipo</th><th>Cirugía / servicio</th><th>Paciente</th><th>Proveedor</th><th style="text-align:right">Monto</th></tr></thead><tbody>'+cirRows+'</tbody></table>'+(cir.length>60?('<div style="font-size:12px;color:#767676;margin-top:6px;">Mostrando 60 de '+cir.length+'. El Excel/PDF incluye todos.</div>'):'')):'<div style="color:#767676;font-size:13px;">Sin cirugías/servicios pagados en el periodo.</div>')+
       '</div>';
     body.innerHTML=h;
     var g=document.getElementById('uso-guardar'); if(g) g.addEventListener('click', saveMontosUso);
@@ -3609,19 +3625,23 @@
     var d=USO_DATA; if(!d){ alert('Primero carga el informe.'); return; }
     var esc=function(v){ v=String(v==null?'':v); return /[",\n]/.test(v)?('"'+v.replace(/"/g,'""')+'"'):v; };
     var L=[]; L.push('PASEM - Informe de uso ('+usoRango()+')'); L.push('');
-    var tt=d.titulares.total||((d.titulares.base||0)+(d.titulares.voluntario||0)); var pc=function(n){ return tt>0?((n/tt*100).toFixed(1)+'%'):''; };
-    L.push('TITULARES,Cantidad,%'); L.push('Padrón base,'+(d.titulares.base||0)+','+pc(d.titulares.base||0)); L.push('Registro voluntario,'+(d.titulares.voluntario||0)+','+pc(d.titulares.voluntario||0)); L.push('Total,'+tt+',100%'); L.push('');
-    L.push('SERVICIOS'); L.push('Solicitados,'+(d.servicios.total||0)); L.push('Autorizados,'+(d.servicios.autorizados||0)); L.push('En trámite,'+(d.servicios.enTramite||0)); L.push('Cancelados,'+(d.servicios.cancelados||0)); L.push('');
-    L.push('Tipo de trámite,Solicitudes'); var tp=d.servicios.porTipo||{}; Object.keys(tp).forEach(function(k){ L.push(esc(k)+','+tp[k]); }); L.push('');
-    L.push('PROVEEDORES PAGADOS,Pagos,Monto'); (d.pagos.proveedores||[]).forEach(function(p){ L.push(esc(p.proveedor)+','+p.count+','+p.monto); }); L.push('');
-    L.push('CIRUGÍAS / SERVICIOS PAGADOS'); L.push('Fecha,Tipo,Cirugía/servicio,Paciente,Hospital,Monto');
-    (d.cirugias||[]).forEach(function(c){ L.push([esc(c.fecha),esc(c.tipoTramite),esc(c.servicio),esc(c.paciente),esc(c.hospital),c.monto].join(',')); }); L.push('');
+    var base=d.titulares.base||0, vol=d.titulares.voluntario||0; var pctAf=base>0?((vol/base*100).toFixed(1)+'%'):'';
+    L.push('1. AFILIACIÓN DE TITULARES,Cantidad'); L.push('Padrón base (universo),'+base); L.push('Afiliados por registro voluntario,'+vol); L.push('% de afiliación (vs padrón base),'+pctAf); L.push('');
     var mm=d.montos||{}; var pdm=mm.pagoDirecto||{}; var fem=mm.ferptte||{};
-    L.push('APORTACIONES RECIBIDAS,Titulares,Monto');
-    L.push('Pago directo,'+(pdm.titulares||0)+','+(pdm.monto||0));
-    L.push('FERPTTE (meses cerrados),'+(fem.titulares||0)+','+(fem.monto||0));
-    L.push('Subtotal aportaciones,,'+(mm.aportaciones||0)); L.push('');
-    L.push('ÍNDICE DE USO'); L.push('Aportaciones,'+(mm.aportaciones||0)); L.push('Recibido SNTE,'+(mm.snte||0)); L.push('Total recibido,'+(mm.recibido||0)); L.push('Total pagado,'+(d.pagos.totalPagado||0)); L.push('Índice de uso,'+(d.indiceUso==null?'':((d.indiceUso*100).toFixed(1)+'%')));
+    L.push('2. ÍNDICE DE USO,Titulares,Monto');
+    L.push('Aportaciones - Pago directo,'+(pdm.titulares||0)+','+(pdm.monto||0));
+    L.push('Aportaciones - FERPTTE (cobrado),'+(fem.titulares||0)+','+(fem.monto||0));
+    L.push('Subtotal aportaciones,,'+(mm.aportaciones||0));
+    L.push('Recibido del SNTE,,'+(mm.snte||0));
+    L.push('Total recibido,,'+(mm.recibido||0));
+    L.push('Total pagado en servicios,,'+(d.pagos.totalPagado||0));
+    L.push('Índice de uso,,'+(d.indiceUso==null?'':((d.indiceUso*100).toFixed(1)+'%'))); L.push('');
+    L.push('3. SERVICIOS'); L.push('Solicitados,'+(d.servicios.total||0)); L.push('Autorizados,'+(d.servicios.autorizados||0)); L.push('En trámite,'+(d.servicios.enTramite||0)); L.push('Cancelados,'+(d.servicios.cancelados||0)); L.push('');
+    L.push('Tipo de trámite,Solicitudes'); var tp=d.servicios.porTipo||{}; Object.keys(tp).forEach(function(k){ L.push(esc(k)+','+tp[k]); }); L.push('');
+    L.push('4. PAGOS POR TIPO,Órdenes,Monto'); (d.pagos.porTipo||[]).forEach(function(p){ L.push(esc(p.tipo)+','+p.count+','+p.monto); }); L.push('Total pagado,,'+(d.pagos.totalPagado||0)); L.push('');
+    L.push('5. RESUMEN DE PAGOS A PROVEEDORES,Pagos,Monto'); (d.pagos.proveedores||[]).forEach(function(p){ L.push(esc(p.proveedor)+','+p.count+','+p.monto); }); L.push('TOTAL,,'+(d.pagos.totalPagado||0)); L.push('');
+    L.push('6. CIRUGÍAS / SERVICIOS PAGADOS'); L.push('Fecha,Tipo,Cirugía/servicio,Paciente,Proveedor,Monto');
+    (d.cirugias||[]).forEach(function(c){ L.push([esc(c.fecha),esc(c.tipoTramite),esc(c.servicio),esc(c.paciente),esc(c.proveedor),c.monto].join(',')); });
     var blob=new Blob(['\ufeff'+L.join('\n')],{type:'text/csv;charset=utf-8;'}); var url=URL.createObjectURL(blob); var a=document.createElement('a'); a.href=url; a.download='Informe-uso-PASEM.csv'; a.click(); setTimeout(function(){URL.revokeObjectURL(url);},4000);
   }
   async function exportUsoPDF(){
@@ -3633,29 +3653,39 @@
     doc.setFontSize(9); doc.setTextColor('#555'); doc.text('Sección 26 del SNTE · '+usoRango()+' · Generado: '+new Date().toLocaleString('es-MX'), M+28, 22);
     var y=34;
     function sec(title){ doc.setFontSize(11); doc.setTextColor('#0E9A9C'); doc.text(title, M, y); y+=2; }
-    sec('1 · Titulares');
-    var ttp=d.titulares.total||((d.titulares.base||0)+(d.titulares.voluntario||0)); var pcp=function(n){ return ttp>0?((n/ttp*100).toFixed(1)+'%'):'—'; };
-    doc.autoTable({startY:y+1,head:[['Titulares','Cantidad','%']],body:[['Padrón base',String(d.titulares.base||0),pcp(d.titulares.base||0)],['Registro voluntario',String(d.titulares.voluntario||0),pcp(d.titulares.voluntario||0)],['Total',String(ttp),'100%']],margin:{left:M,right:M},styles:{fontSize:9,cellPadding:1.6},headStyles:{fillColor:[221,107,32]},columnStyles:{1:{halign:'right'},2:{halign:'right'}}}); y=doc.lastAutoTable.finalY+7;
-    sec('2 · Servicios');
-    var tp=d.servicios.porTipo||{}; var tpBody=[['Solicitados',String(d.servicios.total||0)],['Autorizados',String(d.servicios.autorizados||0)],['En trámite',String(d.servicios.enTramite||0)],['Cancelados',String(d.servicios.cancelados||0)]].concat(Object.keys(tp).map(function(k){return [k,String(tp[k])];}));
-    doc.autoTable({startY:y+1,body:tpBody,margin:{left:M},styles:{fontSize:9,cellPadding:1.6},theme:'plain',columnStyles:{0:{fontStyle:'bold'},1:{halign:'right'}}}); y=doc.lastAutoTable.finalY+7;
-    sec('3 · Pagos — principales proveedores');
-    doc.autoTable({startY:y+1,head:[['Proveedor','Pagos','Monto']],body:(d.pagos.proveedores||[]).map(function(p){return [p.proveedor,String(p.count),usoMoney(p.monto)];}).concat([['TOTAL PAGADO','',usoMoney(d.pagos.totalPagado||0)]]),margin:{left:M,right:M},styles:{fontSize:8.5,cellPadding:1.6},headStyles:{fillColor:[221,107,32]},columnStyles:{1:{halign:'right'},2:{halign:'right'}}}); y=doc.lastAutoTable.finalY+7;
-    if(y>230){ doc.addPage(); y=20; }
-    sec('4 · Cirugías / servicios pagados');
-    doc.autoTable({startY:y+1,head:[['Fecha','Tipo','Cirugía/servicio','Paciente','Monto']],body:(d.cirugias||[]).map(function(c){return [c.fecha,c.tipoTramite,c.servicio||'—',c.paciente||'',usoMoney(c.monto)];}),margin:{left:M,right:M},styles:{fontSize:8,cellPadding:1.4},headStyles:{fillColor:[221,107,32]},columnStyles:{4:{halign:'right'}}}); y=doc.lastAutoTable.finalY+7;
-    if(y>235){ doc.addPage(); y=20; }
-    sec('5 · Índice de uso');
-    var ind=d.indiceUso==null?'—':((d.indiceUso*100).toFixed(1)+'%');
     var mm=d.montos||{}; var pdm=mm.pagoDirecto||{}; var fem=mm.ferptte||{};
+    // 1 · Afiliación
+    sec('1 · Afiliación de titulares');
+    var base=d.titulares.base||0, vol=d.titulares.voluntario||0; var pctAf=base>0?((vol/base*100).toFixed(1)+'%'):'—';
+    doc.autoTable({startY:y+1,head:[['Afiliación','Valor']],body:[['Padrón base (universo)',String(base)],['Afiliados por registro voluntario',String(vol)],['% de afiliación (vs padrón base)',pctAf]],margin:{left:M,right:M},styles:{fontSize:9,cellPadding:1.6},headStyles:{fillColor:[221,107,32]},columnStyles:{1:{halign:'right'}}}); y=doc.lastAutoTable.finalY+7;
+    // 2 · Índice de uso
+    sec('2 · Índice de uso');
+    var ind=d.indiceUso==null?'—':((d.indiceUso*100).toFixed(1)+'%');
     doc.autoTable({startY:y+1,body:[
       ['Aportaciones — Pago directo ('+(pdm.titulares||0)+')',usoMoney(pdm.monto||0)],
-      ['Aportaciones — FERPTTE ('+(fem.titulares||0)+')',usoMoney(fem.monto||0)],
+      ['Aportaciones — FERPTTE cobrado ('+(fem.titulares||0)+')',usoMoney(fem.monto||0)],
+      ['Subtotal aportaciones',usoMoney(mm.aportaciones||0)],
       ['Recibido del SNTE',usoMoney(mm.snte||0)],
       ['Total recibido',usoMoney(mm.recibido||0)],
       ['Total pagado en servicios',usoMoney(d.pagos.totalPagado||0)],
       ['Índice de uso (pagado ÷ recibido)',ind]
-    ],margin:{left:M},styles:{fontSize:9.5,cellPadding:2},theme:'plain',columnStyles:{0:{fontStyle:'bold'},1:{halign:'right'}}});
+    ],margin:{left:M},styles:{fontSize:9.5,cellPadding:2},theme:'plain',columnStyles:{0:{fontStyle:'bold'},1:{halign:'right'}}}); y=doc.lastAutoTable.finalY+7;
+    if(y>230){ doc.addPage(); y=20; }
+    // 3 · Servicios
+    sec('3 · Servicios');
+    var tp=d.servicios.porTipo||{}; var tpBody=[['Solicitados',String(d.servicios.total||0)],['Autorizados',String(d.servicios.autorizados||0)],['En trámite',String(d.servicios.enTramite||0)],['Cancelados',String(d.servicios.cancelados||0)]].concat(Object.keys(tp).map(function(k){return [k,String(tp[k])];}));
+    doc.autoTable({startY:y+1,body:tpBody,margin:{left:M},styles:{fontSize:9,cellPadding:1.6},theme:'plain',columnStyles:{0:{fontStyle:'bold'},1:{halign:'right'}}}); y=doc.lastAutoTable.finalY+7;
+    // 4 · Pagos por tipo
+    sec('4 · Pagos');
+    doc.autoTable({startY:y+1,head:[['Tipo de trámite','Órdenes','Monto']],body:(d.pagos.porTipo||[]).map(function(p){return [p.tipo,String(p.count),usoMoney(p.monto)];}).concat([['TOTAL PAGADO','',usoMoney(d.pagos.totalPagado||0)]]),margin:{left:M,right:M},styles:{fontSize:8.5,cellPadding:1.6},headStyles:{fillColor:[221,107,32]},columnStyles:{1:{halign:'right'},2:{halign:'right'}}}); y=doc.lastAutoTable.finalY+7;
+    if(y>230){ doc.addPage(); y=20; }
+    // 5 · Resumen de pagos a proveedores
+    sec('5 · Resumen de pagos a proveedores');
+    doc.autoTable({startY:y+1,head:[['Proveedor','Pagos','Monto']],body:(d.pagos.proveedores||[]).map(function(p){return [p.proveedor,String(p.count),usoMoney(p.monto)];}).concat([['TOTAL','',usoMoney(d.pagos.totalPagado||0)]]),margin:{left:M,right:M},styles:{fontSize:8.5,cellPadding:1.6},headStyles:{fillColor:[221,107,32]},columnStyles:{1:{halign:'right'},2:{halign:'right'}}}); y=doc.lastAutoTable.finalY+7;
+    if(y>230){ doc.addPage(); y=20; }
+    // 6 · Cirugías (con proveedor)
+    sec('6 · Cirugías / servicios pagados');
+    doc.autoTable({startY:y+1,head:[['Fecha','Tipo','Cirugía/servicio','Paciente','Proveedor','Monto']],body:(d.cirugias||[]).map(function(c){return [c.fecha,c.tipoTramite,c.servicio||'—',c.paciente||'',c.proveedor||'—',usoMoney(c.monto)];}),margin:{left:M,right:M},styles:{fontSize:7.5,cellPadding:1.3},headStyles:{fillColor:[221,107,32]},columnStyles:{5:{halign:'right'}}});
     doc.save('Informe-uso-PASEM.pdf');
   }
   (function(){

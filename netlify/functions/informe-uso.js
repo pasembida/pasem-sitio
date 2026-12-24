@@ -58,7 +58,8 @@ export const handler = async (event) => {
     totalPagado+=totalOrden;
     recs.forEach(r=>{ const prov=String(r.proveedor||r.tipo||'(sin proveedor)').trim()||'(sin proveedor)'; if(!porProveedor[prov]) porProveedor[prov]={monto:0,count:0}; porProveedor[prov].monto+=parseMoney(r.monto); porProveedor[prov].count++; });
     const tt=String(o.tipoTramite||'(sin tipo)'); if(!porTipoPago[tt]) porTipoPago[tt]={monto:0,count:0}; porTipoPago[tt].monto+=totalOrden; porTipoPago[tt].count++;
-    cirugias.push({ fecha:ymd(o.fechaPago||o.pagadaAt), tipoTramite:o.tipoTramite||'', servicio:o.servicio||'', paciente:o.paciente||'', hospital:o.hospital||'', monto:totalOrden });
+    const provsOrden=[...new Set(recs.map(r=>String(r.proveedor||'').trim()).filter(Boolean))].join(', ');
+    cirugias.push({ fecha:ymd(o.fechaPago||o.pagadaAt), tipoTramite:o.tipoTramite||'', servicio:o.servicio||'', paciente:o.paciente||'', hospital:o.hospital||'', proveedor:provsOrden||(o.hospital||''), monto:totalOrden });
   });
   const rankProveedores=Object.keys(porProveedor).map(k=>({proveedor:k, monto:porProveedor[k].monto, count:porProveedor[k].count})).sort((a,b)=>b.monto-a.monto);
   const rankTipoPago=Object.keys(porTipoPago).map(k=>({tipo:k, monto:porTipoPago[k].monto, count:porTipoPago[k].count})).sort((a,b)=>b.monto-a.monto);
@@ -67,15 +68,20 @@ export const handler = async (event) => {
   // --- Aportaciones recibidas (calculadas) ---
   const MONTO_APORTACION=3600; // $ por titular, tanto pago directo como FERPTTE
   const hoy=new Date();
-  const primerDiaMesActual=new Date(Date.UTC(hoy.getUTCFullYear(), hoy.getUTCMonth(), 1)).toISOString().slice(0,10);
+  // Corte FERPTTE: todo lo entregado hasta el día 15 de un mes, FERPTTE lo paga ese mes.
+  // Si hoy ya pasó el 15, el corte es el 15 de este mes; si no, el 15 del mes anterior.
+  const y=hoy.getUTCFullYear(), mo=hoy.getUTCMonth();
+  const corteFerptte=(hoy.getUTCDate()>=15
+    ? new Date(Date.UTC(y, mo, 15))
+    : new Date(Date.UTC(y, mo-1, 15))).toISOString().slice(0,10);
   const aprobados=regs.filter(r=>String(r.estado||'')==='aprobado');
   // Pago directo: cae automático al aprobar (su comprobante de pago ya se validó)
   const nPagoDirecto=aprobados.filter(r=>/pago directo/i.test(String((r.fields||{})['Modalidad']||''))).length;
-  // FERPTTE: paga en el mes siguiente a la entrega; cuenta solo lo entregado en meses ya cerrados
-  const ferpttePagados=regs.filter(r=>r.entregadoFerptte && ymd(r.entregadoFerptteAt) && ymd(r.entregadoFerptteAt)<primerDiaMesActual);
+  // FERPTTE: ya cobrado = entregado el día 15 (inclusive) o antes del corte
+  const ferpttePagados=regs.filter(r=>r.entregadoFerptte && ymd(r.entregadoFerptteAt) && ymd(r.entregadoFerptteAt)<=corteFerptte);
   const nFerptte=ferpttePagados.length;
-  // FERPTTE entregado este mes (aún no pagado por FERPTTE) — informativo
-  const nFerpttePendiente=regs.filter(r=>r.entregadoFerptte && ymd(r.entregadoFerptteAt) && ymd(r.entregadoFerptteAt)>=primerDiaMesActual).length;
+  // FERPTTE entregado después del corte (aún no pagado por FERPTTE) — informativo
+  const nFerpttePendiente=regs.filter(r=>r.entregadoFerptte && ymd(r.entregadoFerptteAt) && ymd(r.entregadoFerptteAt)>corteFerptte).length;
   const aportPagoDirecto=nPagoDirecto*MONTO_APORTACION;
   const aportFerptte=nFerptte*MONTO_APORTACION;
   const aportTotal=aportPagoDirecto+aportFerptte;
@@ -94,7 +100,7 @@ export const handler = async (event) => {
     pagos:{ totalPagado, numOrdenes:ords.length, proveedores:rankProveedores, porTipo:rankTipoPago },
     cirugias,
     montos:{ snte:montoSnte, recibido, updatedAt:um.updatedAt||'',
-      montoUnitario:MONTO_APORTACION, mesCorte:primerDiaMesActual,
+      montoUnitario:MONTO_APORTACION, mesCorte:corteFerptte,
       pagoDirecto:{ titulares:nPagoDirecto, monto:aportPagoDirecto },
       ferptte:{ titulares:nFerptte, monto:aportFerptte, pendientes:nFerpttePendiente },
       aportaciones:aportTotal },
