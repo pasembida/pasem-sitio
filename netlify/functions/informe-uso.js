@@ -21,7 +21,7 @@ export const handler = async (event) => {
     let body={}; try{ body=JSON.parse(event.body||'{}'); }catch(e){}
     if(body.action==='set-montos'){
       const cfg=(await cfgStore.get('config',{type:'json'}))||{};
-      cfg.usoMontos={ snte:parseMoney(body.snte), registros:parseMoney(body.registros), updatedAt:new Date().toISOString(), updatedBy:p.email||'usuario' };
+      cfg.usoMontos={ snte:parseMoney(body.snte), updatedAt:new Date().toISOString(), updatedBy:p.email||'usuario' };
       await cfgStore.setJSON('config', cfg);
       return {statusCode:200,headers,body:JSON.stringify({ ok:true, montos:cfg.usoMontos })};
     }
@@ -64,10 +64,27 @@ export const handler = async (event) => {
   const rankTipoPago=Object.keys(porTipoPago).map(k=>({tipo:k, monto:porTipoPago[k].monto, count:porTipoPago[k].count})).sort((a,b)=>b.monto-a.monto);
   cirugias.sort((a,b)=>String(b.fecha).localeCompare(String(a.fecha)));
 
-  // --- Montos recibidos e índice de uso ---
+  // --- Aportaciones recibidas (calculadas) ---
+  const MONTO_APORTACION=3600; // $ por titular, tanto pago directo como FERPTTE
+  const hoy=new Date();
+  const primerDiaMesActual=new Date(Date.UTC(hoy.getUTCFullYear(), hoy.getUTCMonth(), 1)).toISOString().slice(0,10);
+  const aprobados=regs.filter(r=>String(r.estado||'')==='aprobado');
+  // Pago directo: cae automático al aprobar (su comprobante de pago ya se validó)
+  const nPagoDirecto=aprobados.filter(r=>/pago directo/i.test(String((r.fields||{})['Modalidad']||''))).length;
+  // FERPTTE: paga en el mes siguiente a la entrega; cuenta solo lo entregado en meses ya cerrados
+  const ferpttePagados=regs.filter(r=>r.entregadoFerptte && ymd(r.entregadoFerptteAt) && ymd(r.entregadoFerptteAt)<primerDiaMesActual);
+  const nFerptte=ferpttePagados.length;
+  // FERPTTE entregado este mes (aún no pagado por FERPTTE) — informativo
+  const nFerpttePendiente=regs.filter(r=>r.entregadoFerptte && ymd(r.entregadoFerptteAt) && ymd(r.entregadoFerptteAt)>=primerDiaMesActual).length;
+  const aportPagoDirecto=nPagoDirecto*MONTO_APORTACION;
+  const aportFerptte=nFerptte*MONTO_APORTACION;
+  const aportTotal=aportPagoDirecto+aportFerptte;
+
+  // --- Monto SNTE (manual, adicional) e índice de uso ---
   const cfg=(await cfgStore.get('config',{type:'json'}))||{};
-  const um=cfg.usoMontos||{snte:0,registros:0,updatedAt:''};
-  const recibido=parseMoney(um.snte)+parseMoney(um.registros);
+  const um=cfg.usoMontos||{snte:0,updatedAt:''};
+  const montoSnte=parseMoney(um.snte);
+  const recibido=aportTotal+montoSnte;
   const indiceUso = recibido>0 ? (totalPagado/recibido) : null;
 
   return {statusCode:200,headers,body:JSON.stringify({
@@ -76,7 +93,11 @@ export const handler = async (event) => {
     servicios:{ total:sols.length, autorizados:sAut, cancelados:sCanc, enTramite:sTram, porTipo:porTipoServicio },
     pagos:{ totalPagado, numOrdenes:ords.length, proveedores:rankProveedores, porTipo:rankTipoPago },
     cirugias,
-    montos:{ snte:parseMoney(um.snte), registros:parseMoney(um.registros), recibido, updatedAt:um.updatedAt||'' },
+    montos:{ snte:montoSnte, recibido, updatedAt:um.updatedAt||'',
+      montoUnitario:MONTO_APORTACION, mesCorte:primerDiaMesActual,
+      pagoDirecto:{ titulares:nPagoDirecto, monto:aportPagoDirecto },
+      ferptte:{ titulares:nFerptte, monto:aportFerptte, pendientes:nFerpttePendiente },
+      aportaciones:aportTotal },
     indiceUso
   })};
 };
